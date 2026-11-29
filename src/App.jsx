@@ -1,13 +1,11 @@
-import React, { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from './db/database';
-import { initializeDatabase } from './db/seedData';
-import { parseIOSShortcutParams } from './utils/zeppParser';
-
-import OnboardingWizard from './components/onboarding/OnboardingWizard';
+import { db, getActiveProfileId, setActiveProfileId } from './db/database';
+import { readShortcutParams } from './utils/zeppParser';
 import BottomNav from './components/layout/BottomNav';
+import MusicBar from './components/layout/MusicBar';
+import OnboardingWizard from './components/onboarding/OnboardingWizard';
 import ActiveSession from './components/workout/ActiveSession';
-
 import Dashboard from './pages/Dashboard';
 import GymPage from './pages/GymPage';
 import NutritionPage from './pages/NutritionPage';
@@ -15,71 +13,38 @@ import ShoppingPage from './pages/ShoppingPage';
 import ProfilePage from './pages/ProfilePage';
 
 export default function App() {
-  const [ready, setReady] = useState(false);
-  const [activeTab, setActiveTab] = useState('today');
-  const [activeWorkout, setActiveWorkout] = useState(null);
-  const [forceOnboarding, setForceOnboarding] = useState(false);
+  const [tab, setTab] = useState('today');
+  const [profileId, setPid] = useState(getActiveProfileId());
+  const [session, setSession] = useState(null);
+  const [creating, setCreating] = useState(false);
 
-  const activeProfile = useLiveQuery(
-    () => db.profiles.filter((p) => p.isActive === true).first(),
-    []
-  );
+  const profiles = useLiveQuery(() => db.profiles.toArray(), []);
+  const profile = useLiveQuery(() => (profileId ? db.profiles.get(profileId) : undefined), [profileId]);
 
-  useEffect(() => {
-    async function boot() {
-      await initializeDatabase();
-      const shortcutData = parseIOSShortcutParams();
-      if (shortcutData) {
-        const prof = await db.profiles.filter((p) => p.isActive === true).first();
-        if (prof) {
-          const today = new Date().toISOString().slice(0, 10);
-          await db.readiness.add({
-            profileId: prof.id,
-            date: today,
-            ...shortcutData
-          });
-        }
-      }
-      setReady(true);
-    }
-    boot();
-  }, []);
+  const switchProfile = (id) => { setActiveProfileId(id); setPid(id); };
 
-  if (!ready) {
-    return (
-      <div className="min-h-screen bg-black text-emerald-400 flex items-center justify-center font-black tracking-widest">
-        APEX OS...
-      </div>
-    );
+  useEffect(() => { if (profileId) readShortcutParams(profileId); }, [profileId]);
+
+  if (profiles === undefined) return null;
+  if (!profiles.length || creating || (profileId && profile === null)) {
+    return <OnboardingWizard onDone={(id) => { switchProfile(id); setCreating(false); }} onCancel={profiles.length ? () => setCreating(false) : null} />;
   }
+  if (!profile) { if (profiles[0]) switchProfile(profiles[0].id); return null; }
 
-  if (!activeProfile || forceOnboarding) {
-    return <OnboardingWizard onComplete={() => setForceOnboarding(false)} />;
-  }
+  if (session) return <ActiveSession profile={profile} session={session} onExit={() => setSession(null)} />;
 
-  if (activeWorkout) {
-    return (
-      <ActiveSession
-        profile={activeProfile}
-        workout={activeWorkout}
-        onFinish={() => setActiveWorkout(null)}
-      />
-    );
-  }
-
+  const props = { profile, setTab, startSession: setSession };
   return (
-    <div className="min-h-screen bg-black text-white max-w-lg mx-auto px-4 pt-4">
-      {activeTab === 'today' && (
-        <Dashboard profile={activeProfile} onStartSession={(w) => setActiveWorkout(w)} />
-      )}
-      {activeTab === 'gym' && <GymPage profile={activeProfile} />}
-      {activeTab === 'nutrition' && <NutritionPage profile={activeProfile} />}
-      {activeTab === 'shopping' && <ShoppingPage profile={activeProfile} />}
-      {activeTab === 'profile' && (
-        <ProfilePage profile={activeProfile} onNewProfile={() => setForceOnboarding(true)} />
-      )}
-
-      <BottomNav activeTab={activeTab} setActiveTab={setActiveTab} />
+    <div className="h-full flex flex-col pt-safe">
+      <main className="flex-1 overflow-y-auto px-4 pb-40">
+        {tab === 'today' && <Dashboard {...props} />}
+        {tab === 'gym' && <GymPage {...props} />}
+        {tab === 'meals' && <NutritionPage {...props} />}
+        {tab === 'shop' && <ShoppingPage {...props} />}
+        {tab === 'profile' && <ProfilePage {...props} profiles={profiles} switchProfile={switchProfile} addProfile={() => setCreating(true)} />}
+      </main>
+      <MusicBar />
+      <BottomNav tab={tab} setTab={setTab} />
     </div>
   );
 }
