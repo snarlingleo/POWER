@@ -1,123 +1,48 @@
-import React from 'react';
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db/database';
-import { calculateMacros } from '../utils/coachEngine';
+import { Trash2 } from 'lucide-react';
+import { db, todayStr } from '../db/database';
+import { FOODS } from '../db/seedData';
 import MacroDashboard from '../components/nutrition/MacroDashboard';
 import QuickRecipes from '../components/nutrition/QuickRecipes';
 import LeclercScanner from '../components/nutrition/LeclercScanner';
-import { Trash2 } from 'lucide-react';
 
 export default function NutritionPage({ profile }) {
-  const today = new Date().toISOString().slice(0, 10);
-  const targets = calculateMacros(profile);
+  const [view, setView] = useState('journal');
+  const entries = useLiveQuery(() => db.nutrition.where('profileId').equals(profile.id).filter((e) => e.date === todayStr()).toArray(), [profile.id]) ?? [];
+  const inventory = useLiveQuery(() => db.inventory.where('profileId').equals(profile.id).toArray(), [profile.id]) ?? [];
+  const [item, setItem] = useState('');
 
-  const todayNut = useLiveQuery(
-    () => db.nutrition.where({ profileId: profile.id, date: today }).first(),
-    [profile.id, today]
-  );
-
-  const recipes = useLiveQuery(() => db.recipes.toArray(), []);
-  const inventory = useLiveQuery(
-    () => db.inventory.where({ profileId: profile.id }).toArray(),
-    [profile.id]
-  );
-
-  const consumed = {
-    kcal: todayNut?.kcal || 0,
-    protein: todayNut?.protein || 0,
-    carbs: todayNut?.carbs || 0,
-    fat: todayNut?.fat || 0,
-    water: todayNut?.water || 0
-  };
-
-  const updateNutrition = async (delta) => {
-    if (todayNut) {
-      await db.nutrition.update(todayNut.id, {
-        kcal: consumed.kcal + (delta.kcal || 0),
-        protein: consumed.protein + (delta.protein || 0),
-        carbs: consumed.carbs + (delta.carbs || 0),
-        fat: consumed.fat + (delta.fat || 0),
-        water: consumed.water + (delta.water || 0)
-      });
-    } else {
-      await db.nutrition.add({
-        profileId: profile.id,
-        date: today,
-        kcal: delta.kcal || 0,
-        protein: delta.protein || 0,
-        carbs: delta.carbs || 0,
-        fat: delta.fat || 0,
-        water: delta.water || 0
-      });
-    }
-  };
-
-  const handleToggleRamadan = async () => {
-    await db.profiles.update(profile.id, { ramadanMode: !profile.ramadanMode });
-  };
-
-  const handleAddToInventory = async (item) => {
-    await db.inventory.add({
-      profileId: profile.id,
-      name: item.name,
-      quantity: 1,
-      unit: 'unité',
-      rayon: 'Leclerc Scan'
-    });
-  };
-
+  const tabs = [['journal', 'Journal'], ['recipes', 'Recettes'], ['scan', 'Leclerc'], ['fridge', 'Frigo']];
   return (
-    <div className="space-y-5 pb-24">
-      <h1 className="text-2xl font-black">Nutrition Halal & Frigo</h1>
-
-      <MacroDashboard
-        targets={targets}
-        consumed={consumed}
-        ramadanMode={profile.ramadanMode}
-        onToggleRamadan={handleToggleRamadan}
-        onAddWater={(liters) => updateNutrition({ water: liters })}
-        onQuickLog={() => updateNutrition({ kcal: 450, protein: 35, carbs: 45, fat: 12 })}
-      />
-
-      <LeclercScanner onAddToInventory={handleAddToInventory} />
-
-      <QuickRecipes
-        recipes={recipes || []}
-        inventory={inventory || []}
-        onLogRecipe={(rec) =>
-          updateNutrition({
-            kcal: rec.kcal,
-            protein: rec.protein,
-            carbs: rec.carbs,
-            fat: rec.fat
-          })
-        }
-      />
-
-      {/* INVENTAIRE FRIGO */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-2">
-        <h3 className="font-bold text-sm">Mon Frigo & Placard ({inventory?.length || 0})</h3>
-        {(inventory || []).length === 0 ? (
-          <p className="text-xs text-zinc-500">
-            Scanne des produits Leclerc ou transfère tes courses pour activer le mode Vide-Frigo.
-          </p>
-        ) : (
-          inventory.map((inv) => (
-            <div
-              key={inv.id}
-              className="flex justify-between items-center py-2 border-b border-zinc-800 last:border-0 text-sm"
-            >
-              <span>{inv.name}</span>
-              <button
-                onClick={() => db.inventory.delete(inv.id)}
-                className="text-zinc-500 hover:text-red-400"
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          ))
-        )}
+    <div className="space-y-4 py-4">
+      <h1 className="text-2xl font-black">Repas</h1>
+      <div className="grid grid-cols-4 gap-1">
+        {tabs.map(([k, l]) => <button key={k} onClick={() => setView(k)} className={`py-2 rounded-xl text-xs font-bold ${view === k ? 'bg-apex text-black' : 'bg-card border border-line'}`}>{l}</button>)}
       </div>
+      {view === 'journal' && (<>
+        <MacroDashboard profile={profile} entries={entries} />
+        <div className="space-y-2">
+          {entries.filter((e) => e.name !== 'Eau').map((e) => (
+            <div key={e.id} className="card flex justify-between items-center text-sm">
+              <span>{e.name}<br /><span className="text-xs text-zinc-400">{e.kcal} kcal • P {Math.round(e.prot)}</span></span>
+              <button onClick={() => db.nutrition.delete(e.id)} aria-label="Supprimer"><Trash2 size={18} className="text-zinc-500" /></button>
+            </div>
+          ))}
+        </div>
+      </>)}
+      {view === 'recipes' && <QuickRecipes profile={profile} inventory={inventory} />}
+      {view === 'scan' && <LeclercScanner profile={profile} />}
+      {view === 'fridge' && (
+        <div className="space-y-3">
+          <div className="flex gap-2">
+            <input list="foods" className="input" placeholder="Ajouter un produit" value={item} onChange={(e) => setItem(e.target.value)} />
+            <datalist id="foods">{FOODS.map((f) => <option key={f.name} value={f.name} />)}</datalist>
+            <button className="btn btn-primary" onClick={() => { if (item.trim()) { db.inventory.add({ profileId: profile.id, name: item.trim() }); setItem(''); } }}>+</button>
+          </div>
+          {inventory.map((i) => <div key={i.id} className="card flex justify-between"><span>{i.name}</span><button onClick={() => db.inventory.delete(i.id)}><Trash2 size={18} className="text-zinc-500" /></button></div>)}
+        </div>
+      )}
     </div>
   );
 }
