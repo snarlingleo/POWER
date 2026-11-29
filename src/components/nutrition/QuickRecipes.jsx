@@ -1,67 +1,34 @@
-import React, { useState } from 'react';
-import { Clock, Flame, Sparkles, Check } from 'lucide-react';
+import { useState } from 'react';
+import { RECIPES } from '../../db/seedData';
+import { db, todayStr } from '../../db/database';
 
-export default function QuickRecipes({ recipes, inventory, onLogRecipe }) {
-  const [fridgeMode, setFridgeMode] = useState(false);
+export default function QuickRecipes({ profile, inventory }) {
+  const [fridge, setFridge] = useState(false);
+  const have = new Set(inventory.map((i) => i.name));
+  const list = RECIPES.map((r) => ({ ...r, missing: r.needs.filter((n) => !have.has(n)) }))
+    .filter((r) => !fridge || r.missing.length === 0);
 
-  const inventoryNames = inventory.map((i) => i.name.toLowerCase());
-
-  const filteredRecipes = fridgeMode
-    ? recipes.filter((rec) =>
-        rec.ingredients.some((ing) =>
-          inventoryNames.some((inv) => inv.includes(ing.toLowerCase()) || ing.toLowerCase().includes(inv))
-        )
-      )
-    : recipes;
+  const eat = (r) => db.nutrition.add({ profileId: profile.id, date: todayStr(), name: r.name, kcal: r.kcal, prot: r.prot, carb: 0, fat: 0 });
+  const addMissing = (r) => r.missing.forEach((n) => db.shoppingList.add({ profileId: profile.id, name: n, aisle: 'À classer', checked: false }));
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-between items-center">
-        <h3 className="font-bold text-base">Recettes Express (&lt; 10 min)</h3>
-        <button
-          onClick={() => setFridgeMode(!fridgeMode)}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border ${
-            fridgeMode
-              ? 'bg-emerald-500 text-black border-emerald-500'
-              : 'bg-zinc-900 text-zinc-300 border-zinc-800'
-          }`}
-        >
-          <Sparkles className="w-3.5 h-3.5" /> Mode Vide-Frigo
-        </button>
+      <div className="flex items-center justify-between">
+        <h3 className="font-bold">Recettes &lt; 10 min</h3>
+        <button onClick={() => setFridge(!fridge)} className={`text-xs px-3 py-1 rounded-full border ${fridge ? 'bg-apex text-black border-apex' : 'border-line text-zinc-400'}`}>Vide-Frigo</button>
       </div>
-
-      {filteredRecipes.length === 0 ? (
-        <p className="text-xs text-zinc-500 bg-zinc-900 p-4 rounded-2xl">
-          Aucune recette ne correspond exactement à ton frigo actuel. Désactive le filtre ou ajoute des aliments !
-        </p>
-      ) : (
-        filteredRecipes.map((rec) => (
-          <div key={rec.id} className="bg-zinc-900 border border-zinc-800 rounded-2xl p-4 space-y-2">
-            <div className="flex justify-between items-start">
-              <div>
-                <h4 className="font-bold text-sm">{rec.name}</h4>
-                <div className="flex items-center gap-3 text-xs text-zinc-400 mt-1">
-                  <span className="flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5 text-emerald-400" /> {rec.prepTime} min
-                  </span>
-                  <span className="flex items-center gap-1">
-                    <Flame className="w-3.5 h-3.5 text-amber-400" /> {rec.kcal} kcal • {rec.protein}g prot
-                  </span>
-                </div>
-              </div>
-              <button
-                onClick={() => onLogRecipe(rec)}
-                className="px-3 py-1.5 bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 rounded-xl text-xs font-bold flex items-center gap-1"
-              >
-                <Check className="w-3.5 h-3.5" /> Manger
-              </button>
-            </div>
-            <p className="text-xs text-zinc-400">
-              <strong className="text-zinc-300">Ingrédients :</strong> {rec.ingredients.join(', ')}
-            </p>
+      {list.length === 0 && <p className="text-sm text-zinc-400">Aucune recette réalisable avec votre inventaire. Ajoutez des produits ci-dessous.</p>}
+      {list.map((r) => (
+        <div key={r.id} className="card space-y-2">
+          <div className="flex justify-between"><b>{r.name}</b><span className="text-xs text-zinc-400">{r.time} min • {r.kcal} kcal • {r.prot} g prot</span></div>
+          <ol className="list-decimal ml-5 text-sm text-zinc-300">{r.steps.map((s) => <li key={s}>{s}</li>)}</ol>
+          {r.missing.length > 0 && <p className="text-xs text-amber-400">Manque : {r.missing.join(', ')}</p>}
+          <div className="grid grid-cols-2 gap-2">
+            <button className="btn btn-primary !py-2 text-sm" onClick={() => eat(r)}>Je l'ai mangé</button>
+            <button className="btn btn-ghost !py-2 text-sm" disabled={!r.missing.length} onClick={() => addMissing(r)}>Ajouter aux courses</button>
           </div>
-        ))
-      )}
+        </div>
+      ))}
     </div>
   );
 }
