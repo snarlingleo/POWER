@@ -2,7 +2,8 @@
   "name": "APEX COACH OS",
   "short_name": "APEX OS",
   "description": "Système de coaching sportif, nutrition Halal et courses E.Leclerc 100% hors-ligne",
-  "start_url": "./",
+  "start_url": "/POWER/",
+  "scope": "/POWER/"
   "display": "standalone",
   "orientation": "portrait",
   "background_color": "#000000",
