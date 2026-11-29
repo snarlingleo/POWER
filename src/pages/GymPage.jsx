@@ -1,105 +1,61 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from 'recharts';
+import { Trophy } from 'lucide-react';
 import { db } from '../db/database';
-import { ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip } from 'recharts';
-import { Trophy, TrendingUp } from 'lucide-react';
+import { epley1RM } from '../utils/coachEngine';
+import { generateProgram } from '../utils/coachEngine';
 
-export default function GymPage({ profile }) {
-  const logs = useLiveQuery(
-    () => db.logs.where({ profileId: profile.id }).toArray(),
-    [profile.id]
-  );
-  const exercises = useLiveQuery(() => db.exercises.toArray(), []);
-  const [selectedExId, setSelectedExId] = useState('ex_bench_db');
+export default function GymPage({ profile, startSession }) {
+  const logs = useLiveQuery(() => db.logs.where('profileId').equals(profile.id).toArray(), [profile.id]) ?? [];
+  const workouts = useLiveQuery(() => db.workouts.where('profileId').equals(profile.id).reverse().sortBy('date'), [profile.id]) ?? [];
+  const names = [...new Set(logs.map((l) => l.name))];
+  const [sel, setSel] = useState('');
+  const current = sel || names[0];
 
-  const filteredLogs = (logs || []).filter((l) => l.exerciseId === selectedExId);
+  const series = logs.filter((l) => l.name === current).sort((a, b) => a.ts - b.ts)
+    .map((l) => ({ date: l.date.slice(5), rm: Math.max(...l.sets.map((s) => epley1RM(s.weight, s.reps))) }));
 
-  // Calcul 1RM estimé (Formule d'Epley : Poids * (1 + Reps/30))
-  const chartData = filteredLogs.map((l) => ({
-    date: l.date.slice(5),
-    e1rm: Math.round(l.weight * (1 + l.reps / 30))
-  }));
+  const records = names.map((n) => {
+    const best = Math.max(...logs.filter((l) => l.name === n).flatMap((l) => l.sets.map((s) => epley1RM(s.weight, s.reps))));
+    return { n, best };
+  }).sort((a, b) => b.best - a.best).slice(0, 5);
 
-  const best1RM = chartData.reduce((max, d) => Math.max(max, d.e1rm), 0);
+  const regenerate = () => db.profiles.update(profile.id, { program: generateProgram(profile) });
 
   return (
-    <div className="space-y-4 pb-24">
-      <h1 className="text-2xl font-black">Progression & Records</h1>
-
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-4">
-        <div>
-          <label className="text-xs text-zinc-400 uppercase font-semibold">Exercice suivi</label>
-          <select
-            value={selectedExId}
-            onChange={(e) => setSelectedExId(e.target.value)}
-            className="w-full mt-1 bg-black border border-zinc-800 rounded-xl px-3.5 py-3 text-sm font-bold"
-          >
-            {(exercises || []).map((ex) => (
-              <option key={ex.id} value={ex.id}>
-                {ex.name}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div className="flex items-center justify-between bg-black border border-zinc-800 rounded-2xl p-4">
-          <div className="flex items-center gap-3">
-            <Trophy className="w-6 h-6 text-amber-400" />
-            <div>
-              <p className="text-xs text-zinc-400">Record 1RM Estimé</p>
-              <p className="text-xl font-black text-white">{best1RM} kg</p>
-            </div>
+    <div className="space-y-4 py-4">
+      <h1 className="text-2xl font-black">Salle</h1>
+      <section className="space-y-2">
+        <div className="flex justify-between items-center"><h3 className="font-bold">Programme</h3><button className="text-xs text-apex" onClick={regenerate}>Régénérer</button></div>
+        {profile.program.map((s) => (
+          <div key={s.name} className="card flex items-center justify-between">
+            <div><b>{s.name}</b><p className="text-xs text-zinc-400">{s.exercises.length} exercices</p></div>
+            <button className="btn btn-primary !py-2" onClick={() => startSession({ ...s, mode: 'Normal', loadFactor: 1, setDelta: 0 })}>Lancer</button>
           </div>
-          <TrendingUp className="w-5 h-5 text-emerald-400" />
-        </div>
+        ))}
+      </section>
 
-        <div className="h-52 w-full pt-2">
-          {chartData.length > 0 ? (
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={chartData}>
-                <XAxis dataKey="date" stroke="#71717A" fontSize={11} />
-                <YAxis stroke="#71717A" fontSize={11} domain={['auto', 'auto']} />
-                <Tooltip
-                  contentStyle={{ backgroundColor: '#18181B', border: '1px solid #27272A', borderRadius: '12px' }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="e1rm"
-                  stroke="#10B981"
-                  strokeWidth={3}
-                  dot={{ fill: '#10B981', r: 4 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          ) : (
-            <div className="h-full flex items-center justify-center text-xs text-zinc-500">
-              Valide ta première série sur cet exercice pour afficher ta courbe.
-            </div>
-          )}
-        </div>
-      </div>
+      <section className="card space-y-2">
+        <h3 className="font-bold">Courbe 1RM estimé</h3>
+        {names.length ? (<>
+          <select className="input" value={current} onChange={(e) => setSel(e.target.value)}>{names.map((n) => <option key={n}>{n}</option>)}</select>
+          <div className="h-48"><ResponsiveContainer>
+            <LineChart data={series}><CartesianGrid stroke="#1f1f1f" /><XAxis dataKey="date" stroke="#666" fontSize={11} /><YAxis stroke="#666" fontSize={11} domain={['auto', 'auto']} />
+              <Tooltip contentStyle={{ background: '#0d0d0d', border: '1px solid #1f1f1f' }} /><Line type="monotone" dataKey="rm" stroke="#c6ff00" strokeWidth={2} dot /></LineChart>
+          </ResponsiveContainer></div>
+        </>) : <p className="text-sm text-zinc-400">Aucune donnée : terminez une première séance.</p>}
+      </section>
 
-      {/* HISTORIQUE RÉCENT */}
-      <div className="space-y-2">
-        <h3 className="font-bold text-sm text-zinc-300">Dernières Séries Enregistrées</h3>
-        {(logs || [])
-          .slice(-8)
-          .reverse()
-          .map((log) => (
-            <div
-              key={log.id}
-              className="bg-zinc-900 border border-zinc-800 rounded-2xl px-4 py-3 flex justify-between items-center text-sm"
-            >
-              <div>
-                <p className="font-bold">{log.exerciseName}</p>
-                <p className="text-[11px] text-zinc-400">{log.date}</p>
-              </div>
-              <span className="font-black text-emerald-400">
-                {log.weight} kg × {log.reps}
-              </span>
-            </div>
-          ))}
-      </div>
+      <section className="card space-y-1">
+        <h3 className="font-bold flex items-center gap-2"><Trophy size={18} className="text-apex" /> Records (1RM estimé)</h3>
+        {records.map((r) => <p key={r.n} className="text-sm flex justify-between"><span>{r.n}</span><b>{r.best} kg</b></p>)}
+      </section>
+
+      <section className="space-y-2">
+        <h3 className="font-bold">Historique</h3>
+        {workouts.slice(0, 20).map((w) => <div key={w.id} className="card text-sm flex justify-between"><span>{w.date} • {w.name}</span><span className="text-zinc-400">{w.durationMin} min • {Math.round(w.volume)} kg</span></div>)}
+      </section>
     </div>
   );
 }
