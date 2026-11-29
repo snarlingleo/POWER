@@ -1,129 +1,63 @@
-import React, { useState } from 'react';
-import { Search, ShieldAlert, ShieldCheck, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { Search, ShieldAlert, ShieldCheck } from 'lucide-react';
+import { HARAM_KEYWORDS, DOUBT_KEYWORDS } from '../../db/seedData';
+import { db, todayStr } from '../../db/database';
 
-const HARAM_KEYWORDS = [
-  'porc',
-  'pork',
-  'gélatine',
-  'gelatin',
-  'lard',
-  'jambon',
-  'saindoux',
-  'alcool',
-  'alcohol',
-  'vin',
-  'bière',
-  'rhum',
-  'e120',
-  'cochenille',
-  'e471'
-];
+export function halalCheck(p) {
+  const text = `${p.ingredients_text || ''} ${(p.ingredients_analysis_tags || []).join(' ')}`.toLowerCase();
+  if ((p.labels_tags || []).some((l) => l.includes('halal'))) return { level: 'ok', msg: 'Label halal détecté' };
+  const bad = HARAM_KEYWORDS.filter((k) => text.includes(k));
+  if (bad.length) return { level: 'bad', msg: `Non halal : ${bad.join(', ')}` };
+  const doubt = DOUBT_KEYWORDS.filter((k) => text.includes(k));
+  if (doubt.length) return { level: 'doubt', msg: `À vérifier (origine) : ${doubt.join(', ')}` };
+  if (!p.ingredients_text) return { level: 'doubt', msg: 'Ingrédients non renseignés' };
+  return { level: 'ok', msg: 'Aucun ingrédient problématique détecté' };
+}
 
-export default function LeclercScanner({ onAddToInventory }) {
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState([]);
+export default function LeclercScanner({ profile }) {
+  const [q, setQ] = useState('');
+  const [res, setRes] = useState([]);
   const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
 
-  const searchOpenFoodFacts = async (e) => {
-    e.preventDefault();
-    if (!query.trim()) return;
-    setLoading(true);
+  const search = async () => {
+    if (!q.trim()) return;
+    setLoading(true); setErr('');
     try {
-      const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(
-        query
-      )}&search_simple=1&action=process&json=1&page_size=6&cc=fr&lc=fr`;
-      const res = await fetch(url);
-      const data = await res.json();
+      const url = `https://world.openfoodfacts.org/cgi/search.pl?search_terms=${encodeURIComponent(q)}&tagtype_0=stores&tag_contains_0=contains&tag_0=leclerc&search_simple=1&action=process&json=1&page_size=15&fields=code,product_name,brands,nutriments,ingredients_text,labels_tags,ingredients_analysis_tags`;
+      const r = await fetch(url);
+      const j = await r.json();
+      setRes((j.products || []).filter((p) => p.product_name));
+    } catch (e) { setErr('Connexion indisponible : la recherche nécessite Internet.'); }
+    setLoading(false);
+  };
 
-      const parsed = (data.products || []).map((p) => {
-        const ingText = (p.ingredients_text_fr || p.ingredients_text || '').toLowerCase();
-        const nameText = (p.product_name_fr || p.product_name || 'Produit inconnu').toLowerCase();
-        const foundHaram = HARAM_KEYWORDS.filter(
-          (kw) => ingText.includes(kw) || nameText.includes(kw)
-        );
-
-        return {
-          id: p.code || Math.random().toString(),
-          name: p.product_name_fr || p.product_name || 'Produit Leclerc',
-          brand: p.brands || 'Marque Repère / Leclerc',
-          kcal: Math.round(p.nutriments?.['energy-kcal_100g'] || 0),
-          protein: Math.round(p.nutriments?.proteins_100g || 0),
-          carbs: Math.round(p.nutriments?.carbohydrates_100g || 0),
-          fat: Math.round(p.nutriments?.fat_100g || 0),
-          isHalalSafe: foundHaram.length === 0,
-          alerts: foundHaram
-        };
-      });
-      setResults(parsed);
-    } catch (err) {
-      console.error('Erreur OpenFoodFacts:', err);
-    } finally {
-      setLoading(false);
-    }
+  const log = (p) => {
+    const n = p.nutriments || {};
+    db.nutrition.add({ profileId: profile.id, date: todayStr(), name: p.product_name, kcal: Math.round(n['energy-kcal_100g'] || 0), prot: n.proteins_100g || 0, carb: n.carbohydrates_100g || 0, fat: n.fat_100g || 0, note: 'valeurs /100 g' });
   };
 
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-3">
-      <h3 className="font-bold text-sm">Scanner Produit E.Leclerc & Filtre Halal</h3>
-      <form onSubmit={searchOpenFoodFacts} className="flex gap-2">
-        <input
-          type="text"
-          placeholder="Ex: Skyr Marque Repère, Blanc poulet..."
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          className="flex-1 bg-black border border-zinc-800 rounded-xl px-3.5 py-2.5 text-sm outline-none focus:border-emerald-500"
-        />
-        <button
-          type="submit"
-          disabled={loading}
-          className="px-4 py-2.5 bg-emerald-500 text-black font-bold rounded-xl text-sm flex items-center gap-1"
-        >
-          <Search className="w-4 h-4" /> {loading ? '...' : 'Vérifier'}
-        </button>
-      </form>
-
-      <div className="space-y-2">
-        {results.map((item) => (
-          <div
-            key={item.id}
-            className={`p-3 rounded-2xl border ${
-              item.isHalalSafe
-                ? 'bg-black border-zinc-800'
-                : 'bg-red-950/30 border-red-500/40'
-            }`}
-          >
-            <div className="flex justify-between items-start gap-2">
-              <div>
-                <div className="flex items-center gap-1.5">
-                  {item.isHalalSafe ? (
-                    <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
-                  ) : (
-                    <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
-                  )}
-                  <span className="font-bold text-sm">{item.name}</span>
-                </div>
-                <p className="text-[11px] text-zinc-400 mt-0.5">
-                  {item.brand} • {item.kcal} kcal | {item.protein}g Prot / 100g
-                </p>
-                {!item.isHalalSafe && (
-                  <p className="text-xs text-red-400 font-semibold mt-1">
-                    ALERTE INGRÉDIENTS : {item.alerts.join(', ').toUpperCase()}
-                  </p>
-                )}
-              </div>
-
-              {item.isHalalSafe && (
-                <button
-                  onClick={() => onAddToInventory(item)}
-                  className="p-2 bg-emerald-500/15 text-emerald-400 rounded-xl"
-                >
-                  <Plus className="w-4 h-4" />
-                </button>
-              )}
-            </div>
-          </div>
-        ))}
+    <div className="space-y-3">
+      <div className="flex gap-2">
+        <input className="input" placeholder="Rechercher un produit E.Leclerc" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} />
+        <button className="btn btn-primary !px-4" onClick={search} aria-label="Rechercher"><Search /></button>
       </div>
+      {loading && <p className="text-sm text-zinc-400">Recherche...</p>}
+      {err && <p className="text-sm text-red-400">{err}</p>}
+      {res.map((p) => {
+        const h = halalCheck(p);
+        const color = { ok: 'text-green-400', doubt: 'text-amber-400', bad: 'text-red-400' }[h.level];
+        return (
+          <div key={p.code} className={`card space-y-1 ${h.level === 'bad' ? 'border-red-500' : ''}`}>
+            <b>{p.product_name}</b> <span className="text-xs text-zinc-400">{p.brands}</span>
+            <p className={`text-xs flex items-center gap-1 ${color}`}>{h.level === 'ok' ? <ShieldCheck size={14} /> : <ShieldAlert size={14} />}{h.msg}</p>
+            <p className="text-xs text-zinc-400">/100 g : {Math.round(p.nutriments?.['energy-kcal_100g'] || 0)} kcal • P {p.nutriments?.proteins_100g ?? '?'} • G {p.nutriments?.carbohydrates_100g ?? '?'} • L {p.nutriments?.fat_100g ?? '?'}</p>
+            {h.level !== 'bad' && <button className="btn btn-ghost !py-2 text-sm w-full" onClick={() => log(p)}>Ajouter au journal</button>}
+          </div>
+        );
+      })}
+      <p className="text-[11px] text-zinc-500">Détection indicative basée sur les données OpenFoodFacts : vérifiez toujours l'emballage.</p>
     </div>
   );
 }
