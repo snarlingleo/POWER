@@ -1,16 +1,23 @@
 import Dexie from 'dexie';
 
-export const db = new Dexie('ApexCoachOS_DB');
+export const db = new Dexie('ApexCoachOS');
 
 db.version(1).stores({
-  profiles: '++id, name, isActive',
-  exercises: 'id, name, muscleGroup, equipment, level',
-  workouts: '++id, profileId, dayIndex, name',
-  logs: '++id, profileId, exerciseId, date, weight, reps, rpe',
+  profiles: '++id, name',
+  workouts: '++id, profileId, date',
+  logs: '++id, profileId, exerciseId, date',
   nutrition: '++id, profileId, date',
-  foodCatalog: 'id, name, rayon, halal, pricePerUnit, proteinPer100g',
-  recipes: 'id, name, prepTime, tags',
-  inventory: '++id, profileId, name, quantity, unit, rayon',
-  shoppingList: '++id, profileId, name, rayon, price, proteinScore, checked',
-  readiness: '++id, profileId, date, score, sleepHours, rhr, hrv, steps'
+  inventory: '++id, profileId, name',
+  shoppingList: '++id, profileId, aisle',
+  readiness: '++id, profileId, date'
 });
+
+export const TABLES = ['profiles', 'workouts', 'logs', 'nutrition', 'inventory', 'shoppingList', 'readiness'];
+
+export const todayStr = (d = new Date()) => {
+  const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000);
+  return z.toISOString().slice(0, 10);
+};
+
+export const getActiveProfileId = () => Number(localStorage.getItem('apex.profileId')) || null;
+export const setActiveProfileId = (id) => localStorage.setItem('apex.profileId', String(id));
