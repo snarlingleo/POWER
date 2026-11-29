@@ -1,79 +1,42 @@
-import React from 'react';
-import { Droplets, Moon, Plus } from 'lucide-react';
+import { Droplets } from 'lucide-react';
+import { db } from '../../db/database';
 
-export default function MacroDashboard({ targets, consumed, ramadanMode, onToggleRamadan, onAddWater, onQuickLog }) {
-  const pct = (val, max) => Math.min(100, Math.round((val / Math.max(1, max)) * 100));
-
+const Gauge = ({ label, value, goal, unit = 'g' }) => {
+  const pct = Math.min(100, Math.round((value / (goal || 1)) * 100));
   return (
-    <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 space-y-4">
+    <div>
+      <div className="flex justify-between text-xs mb-1"><span>{label}</span><span className="text-zinc-400">{Math.round(value)}/{goal} {unit}</span></div>
+      <div className="h-2 rounded-full bg-line overflow-hidden"><div className="h-full bg-apex" style={{ width: `${pct}%` }} /></div>
+    </div>
+  );
+};
+
+export default function MacroDashboard({ profile, entries }) {
+  const m = profile.macros;
+  const sum = entries.reduce((a, e) => ({ kcal: a.kcal + (e.kcal || 0), prot: a.prot + (e.prot || 0), carb: a.carb + (e.carb || 0), fat: a.fat + (e.fat || 0), water: a.water + (e.water || 0) }), { kcal: 0, prot: 0, carb: 0, fat: 0, water: 0 });
+  const toggleRamadan = async () => {
+    const { computeMacros } = await import('../../utils/coachEngine');
+    const ramadan = !profile.ramadan;
+    await db.profiles.update(profile.id, { ramadan, macros: computeMacros({ ...profile, ramadan }) });
+  };
+  return (
+    <div className="card space-y-3">
       <div className="flex justify-between items-center">
-        <div>
-          <span className="text-xs text-zinc-400 uppercase font-semibold">Objectif Journalier</span>
-          <h2 className="text-2xl font-black">
-            {consumed.kcal} <span className="text-sm font-normal text-zinc-400">/ {targets.kcal} kcal</span>
-          </h2>
-        </div>
-
-        <button
-          onClick={onToggleRamadan}
-          className={`px-3 py-1.5 rounded-xl text-xs font-bold flex items-center gap-1.5 border transition-colors ${
-            ramadanMode
-              ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-              : 'bg-zinc-800 text-zinc-400 border-zinc-700'
-          }`}
-        >
-          <Moon className="w-3.5 h-3.5" /> {ramadanMode ? 'Ramadan ON' : 'Mode Ramadan'}
-        </button>
+        <h3 className="font-bold">Macros du jour</h3>
+        <button onClick={toggleRamadan} className={`text-xs px-3 py-1 rounded-full border ${profile.ramadan ? 'bg-apex text-black border-apex' : 'border-line text-zinc-400'}`}>Mode Ramadan</button>
       </div>
-
-      {ramadanMode && (
-        <div className="p-3 bg-amber-500/10 border border-amber-500/25 rounded-2xl text-xs text-amber-200">
-          <strong>Répartition Ramadan :</strong> 60 % à l'Iftar (protéines + glucides rapides), 40 % au Suhoor (caséine/Skyr + avoine + 1.5L d'eau).
-        </div>
-      )}
-
-      {/* JAUGES MACROS */}
-      <div className="grid grid-cols-3 gap-3">
-        {[
-          { label: 'Protéines', val: consumed.protein, max: targets.protein, color: 'bg-emerald-500' },
-          { label: 'Glucides', val: consumed.carbs, max: targets.carbs, color: 'bg-sky-500' },
-          { label: 'Lipides', val: consumed.fat, max: targets.fat, color: 'bg-amber-500' }
-        ].map((m) => (
-          <div key={m.label} className="bg-black border border-zinc-800 rounded-2xl p-3">
-            <p className="text-[11px] text-zinc-400">{m.label}</p>
-            <p className="text-base font-extrabold mt-0.5">
-              {m.val}g <span className="text-[11px] text-zinc-500">/ {m.max}g</span>
-            </p>
-            <div className="w-full h-1.5 bg-zinc-800 rounded-full mt-2 overflow-hidden">
-              <div className={`h-full ${m.color}`} style={{ width: `${pct(m.val, m.max)}%` }} />
-            </div>
-          </div>
+      <Gauge label="Calories" value={sum.kcal} goal={m.kcal} unit="kcal" />
+      <Gauge label="Protéines" value={sum.prot} goal={m.prot} />
+      <Gauge label="Glucides" value={sum.carb} goal={m.carb} />
+      <Gauge label="Lipides" value={sum.fat} goal={m.fat} />
+      <Gauge label="Eau" value={sum.water} goal={m.water} unit="L" />
+      <div className="flex items-center gap-2">
+        <Droplets className="text-apex" size={18} />
+        {[0.25, 0.5].map((v) => (
+          <button key={v} className="btn btn-ghost !py-2 flex-1 text-sm" onClick={() => db.nutrition.add({ profileId: profile.id, date: new Date().toISOString().slice(0, 10), name: 'Eau', water: v })}>+{v * 1000} ml</button>
         ))}
       </div>
-
-      {/* HYDRATATION & AJOUT RAPIDE */}
-      <div className="flex items-center justify-between pt-2 border-t border-zinc-800">
-        <div className="flex items-center gap-2">
-          <Droplets className="w-5 h-5 text-sky-400" />
-          <span className="text-sm font-bold">
-            {consumed.water.toFixed(2)}L <span className="text-zinc-500 font-normal">/ {targets.waterLiters}L</span>
-          </span>
-        </div>
-        <div className="flex gap-2">
-          <button
-            onClick={() => onAddWater(0.25)}
-            className="px-3 py-1.5 bg-sky-500/15 text-sky-400 border border-sky-500/30 rounded-xl text-xs font-bold"
-          >
-            +250ml Eau
-          </button>
-          <button
-            onClick={onQuickLog}
-            className="px-3 py-1.5 bg-emerald-500 text-black rounded-xl text-xs font-bold flex items-center gap-1"
-          >
-            <Plus className="w-3.5 h-3.5" /> Repas
-          </button>
-        </div>
-      </div>
+      {profile.ramadan && <p className="text-xs text-zinc-400">Répartition : {m.meals.map((x) => `${x.name} ${Math.round(x.pct * m.kcal)} kcal`).join(' • ')}. Hydratation à répartir entre l'Iftar et le Suhoor.</p>}
     </div>
   );
 }
