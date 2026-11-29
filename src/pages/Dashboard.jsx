@@ -1,142 +1,63 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useLiveQuery } from 'dexie-react-hooks';
-import { db } from '../db/database';
-import { adaptWorkoutToReadiness, calculateMacros } from '../utils/coachEngine';
-import { Activity, Play, Watch, Flame, CheckCircle2 } from 'lucide-react';
+import { Play, Activity } from 'lucide-react';
+import { db, todayStr } from '../db/database';
+import { adaptSession, readinessScore } from '../utils/coachEngine';
+import { saveReadinessRow } from '../utils/zeppParser';
 
-export default function Dashboard({ profile, onStartSession }) {
-  const today = new Date().toISOString().slice(0, 10);
+export default function Dashboard({ profile, startSession }) {
+  const today = todayStr();
+  const readiness = useLiveQuery(() => db.readiness.where('profileId').equals(profile.id).filter((r) => r.date === today).first(), [profile.id]);
+  const done = useLiveQuery(() => db.workouts.where('profileId').equals(profile.id).count(), [profile.id]) ?? 0;
+  const [form, setForm] = useState({ sleepH: 7, soreness: 2, stress: 2 });
 
-  const workouts = useLiveQuery(
-    () => db.workouts.where({ profileId: profile.id }).toArray(),
-    [profile.id]
+  const score = readiness?.score;
+  const session = profile.program?.[done % profile.program.length];
+  const adapted = score != null ? adaptSession(session, score) : { ...session, mode: 'Normal', loadFactor: 1, setDelta: 0 };
+
+  const save = async () => {
+    const r = { ...readiness, ...form, date: today };
+    const sc = readinessScore({ ...r, baseRhr: profile.baseRhr, baseHrv: profile.baseHrv });
+    await saveReadinessRow(profile.id, { ...r, score: sc });
+  };
+
+  const Slider = ({ k, label, min, max, step = 1 }) => (
+    <label className="block text-sm">{label} : <b>{form[k]}</b>
+      <input type="range" className="w-full accent-apex" min={min} max={max} step={step} value={form[k]} onChange={(e) => setForm({ ...form, [k]: Number(e.target.value) })} />
+    </label>
   );
-
-  const todayReadiness = useLiveQuery(
-    () => db.readiness.where({ profileId: profile.id, date: today }).first(),
-    [profile.id, today]
-  );
-
-  const todayNutrition = useLiveQuery(
-    () => db.nutrition.where({ profileId: profile.id, date: today }).first(),
-    [profile.id, today]
-  );
-
-  const [selectedDay, setSelectedDay] = useState(0);
-
-  const readinessScore = todayReadiness?.score || 84;
-  const rawWorkout = workouts?.[selectedDay] || workouts?.[0];
-  const adaptedWorkout = adaptWorkoutToReadiness(rawWorkout, readinessScore);
-  const macros = calculateMacros(profile);
 
   return (
-    <div className="space-y-4 pb-24">
-      {/* HEADER BIENVENUE */}
-      <div className="flex justify-between items-center">
-        <div>
-          <p className="text-xs text-zinc-400 uppercase font-semibold">APEX COACH OS</p>
-          <h1 className="text-2xl font-black">Salut, {profile.name}</h1>
+    <div className="space-y-4 py-4">
+      <h1 className="text-2xl font-black">Salut {profile.name}</h1>
+
+      <div className="card space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="font-bold flex items-center gap-2"><Activity className="text-apex" size={18} /> Score de forme</h3>
+          <span className={`text-4xl font-black ${score >= 75 ? 'text-green-400' : score >= 50 ? 'text-amber-400' : score != null ? 'text-red-400' : 'text-zinc-600'}`}>{score ?? '--'}</span>
         </div>
-        <div className="px-3 py-1.5 bg-zinc-900 border border-zinc-800 rounded-2xl flex items-center gap-2">
-          <Watch className="w-4 h-4 text-emerald-400" />
-          <span className="text-xs font-bold">Amazfit Sync</span>
-        </div>
+        {readiness?.rhr && <p className="text-xs text-zinc-400">Montre : FC repos {readiness.rhr} • HRV {readiness.hrv ?? '?'} • Pas {readiness.steps ?? '?'}</p>}
+        <Slider k="sleepH" label="Sommeil (h)" min={3} max={10} step={0.5} />
+        <Slider k="soreness" label="Courbatures (1-5)" min={1} max={5} />
+        <Slider k="stress" label="Stress (1-5)" min={1} max={5} />
+        <button className="btn btn-ghost w-full" onClick={save}>Calculer mon score</button>
       </div>
 
-      {/* CARTE SCORE DE FORME (READINESS) */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5">
-        <div className="flex justify-between items-center mb-3">
-          <div className="flex items-center gap-2">
-            <Activity className="w-5 h-5 text-emerald-400" />
-            <span className="font-bold text-sm">Score de Forme Quotidien</span>
-          </div>
-          <span className="text-2xl font-black text-emerald-400">{readinessScore}/100</span>
-        </div>
-
-        <div className="grid grid-cols-3 gap-2 text-center bg-black border border-zinc-800 rounded-2xl p-3">
-          <div>
-            <p className="text-[11px] text-zinc-400">Sommeil</p>
-            <p className="font-bold text-sm">{todayReadiness?.sleepHours || 7.6}h</p>
-          </div>
-          <div>
-            <p className="text-[11px] text-zinc-400">FC Repos</p>
-            <p className="font-bold text-sm">{todayReadiness?.rhr || 58} bpm</p>
-          </div>
-          <div>
-            <p className="text-[11px] text-zinc-400">Pas Zepp</p>
-            <p className="font-bold text-sm">{todayReadiness?.steps || 7450}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* SÉANCE DU JOUR ADAPTÉE */}
-      {adaptedWorkout && (
-        <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-5 space-y-4">
-          <div className="flex justify-between items-center">
-            <span className={`text-[11px] font-extrabold uppercase ${adaptedWorkout.statusColor}`}>
-              {adaptedWorkout.statusBadge}
-            </span>
-            {workouts?.length > 1 && (
-              <button
-                onClick={() => setSelectedDay((d) => (d + 1) % workouts.length)}
-                className="text-xs text-zinc-400 underline"
-              >
-                Alterner séance
-              </button>
-            )}
-          </div>
-
-          <div>
-            <h2 className="text-xl font-extrabold">{adaptedWorkout.name}</h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              {adaptedWorkout.exercises.length} exercices • ~45 min
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            {adaptedWorkout.exercises.map((ex, i) => (
-              <div
-                key={i}
-                className="flex items-center justify-between bg-black border border-zinc-800/80 px-3.5 py-2.5 rounded-xl text-sm"
-              >
-                <span className="font-medium">{ex.displayName || ex.name}</span>
-                <span className="text-xs font-bold text-emerald-400">
-                  {ex.defaultSets} × {ex.repRange[0]}-{ex.repRange[1]}
-                </span>
-              </div>
-            ))}
-          </div>
-
-          <button
-            onClick={() => onStartSession(adaptedWorkout)}
-            className="w-full py-4 bg-emerald-500 hover:bg-emerald-400 text-black font-black rounded-2xl flex items-center justify-center gap-2 text-base shadow-lg shadow-emerald-500/20"
-          >
-            <Play className="w-5 h-5 fill-black" /> LANCER LA SÉANCE
-          </button>
+      {session && (
+        <div className="card space-y-2">
+          <p className="text-xs text-zinc-400">Séance du jour • {adapted.mode}</p>
+          <h3 className="text-xl font-black">{session.name}</h3>
+          {adapted.tip && <p className="text-sm text-apex">{adapted.tip}</p>}
+          <ul className="text-sm text-zinc-300 space-y-1">{session.exercises.map((e) => <li key={e.id}>• {e.name} — {Math.max(1, e.sets + (adapted.setDelta || 0))}×{e.reps}-{e.reps}</li>)}</ul>
+          <button className="btn btn-primary w-full flex items-center justify-center gap-2" onClick={() => startSession(adapted)}><Play size={18} /> Démarrer la séance</button>
         </div>
       )}
 
-      {/* APERÇU NUTRITION RAPIDE */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <div className="p-3 bg-emerald-500/15 rounded-2xl text-emerald-400">
-            <Flame className="w-6 h-6" />
-          </div>
-          <div>
-            <p className="text-xs text-zinc-400">Calories & Protéines</p>
-            <p className="font-extrabold text-base">
-              {todayNutrition?.kcal || 0} / {macros.kcal} kcal
-            </p>
-          </div>
-        </div>
-        <div className="text-right">
-          <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-400">
-            <CheckCircle2 className="w-4 h-4" /> 100% Halal
-          </span>
-          <p className="text-xs text-zinc-400">
-            {todayNutrition?.protein || 0}g / {macros.protein}g prot
-          </p>
-        </div>
+      <div className="card text-sm space-y-1">
+        <h3 className="font-bold">Routines</h3>
+        <p>• Objectif protéines : {profile.macros.prot} g</p>
+        <p>• Eau : {profile.macros.water} L</p>
+        <p>• 10 min de mobilité avant la séance</p>
       </div>
     </div>
   );
