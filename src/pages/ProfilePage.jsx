@@ -1,114 +1,58 @@
-import React, { useState } from 'react';
-import { useLiveQuery } from 'dexie-react-hooks';
+import { useRef, useState } from 'react';
+import { Download, Upload, Watch, Camera, UserPlus } from 'lucide-react';
 import { db } from '../db/database';
-import { exportFullBackup, importFullBackup } from '../utils/backupManager';
-import { parseZeppCSV } from '../utils/zeppParser';
-import { Download, Upload, Watch, UserPlus, Check } from 'lucide-react';
+import { exportAll, importAll, fileToDataURL } from '../utils/backupManager';
+import { importZeppFile } from '../utils/zeppParser';
+import { computeMacros } from '../utils/coachEngine';
 
-export default function ProfilePage({ profile, onNewProfile }) {
-  const allProfiles = useLiveQuery(() => db.profiles.toArray(), []);
-  const [syncStatus, setSyncStatus] = useState('');
+export default function ProfilePage({ profile, profiles, switchProfile, addProfile }) {
+  const [msg, setMsg] = useState('');
+  const zepp = useRef(); const imp = useRef(); const photo = useRef();
 
-  const handleSwitchProfile = async (targetId) => {
-    for (const p of allProfiles || []) {
-      await db.profiles.update(p.id, { isActive: p.id === targetId });
-    }
-  };
-
-  const handleZeppUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const text = await file.text();
-    try {
-      const data = parseZeppCSV(text);
-      const today = new Date().toISOString().slice(0, 10);
-      await db.readiness.add({
-        profileId: profile.id,
-        date: today,
-        ...data
-      });
-      setSyncStatus(`Amazfit synchronisée ! Score Readiness : ${data.score}/100`);
-    } catch (err) {
-      setSyncStatus('Erreur lecture CSV Zepp.');
-    }
-  };
-
-  const handleRestoreJSON = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    await importFullBackup(file);
-    window.location.reload();
-  };
+  const run = async (fn, ok) => { try { const r = await fn(); setMsg(typeof ok === 'function' ? ok(r) : ok); } catch (e) { setMsg(`Erreur : ${e.message}`); } };
+  const shortcutUrl = `${location.origin}${location.pathname}?sleep=7.2&rhr=58&hrv=45&steps=8000`;
+  const recalc = () => db.profiles.update(profile.id, { macros: computeMacros(profile) });
 
   return (
-    <div className="space-y-5 pb-24">
-      <h1 className="text-2xl font-black">Profil & Synchronisation</h1>
+    <div className="space-y-4 py-4">
+      <h1 className="text-2xl font-black">Profil</h1>
 
-      {/* MULTI-PROFILS */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-3">
-        <div className="flex justify-between items-center">
-          <h3 className="font-bold text-sm">Profils Locaux</h3>
-          <button
-            onClick={onNewProfile}
-            className="px-3 py-1.5 bg-emerald-500/15 text-emerald-400 rounded-xl text-xs font-bold flex items-center gap-1"
-          >
-            <UserPlus className="w-3.5 h-3.5" /> Nouveau
-          </button>
+      <section className="card space-y-2">
+        <h3 className="font-bold">Profils</h3>
+        <select className="input" value={profile.id} onChange={(e) => switchProfile(Number(e.target.value))}>{profiles.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}</select>
+        <button className="btn btn-ghost w-full flex items-center justify-center gap-2" onClick={addProfile}><UserPlus size={18} /> Nouveau profil</button>
+        <button className="btn btn-ghost w-full" onClick={recalc}>Recalculer mes macros</button>
+        <p className="text-xs text-zinc-400">{profile.macros.kcal} kcal • P {profile.macros.prot} • G {profile.macros.carb} • L {profile.macros.fat}</p>
+      </section>
+
+      <section className="card space-y-2">
+        <h3 className="font-bold flex items-center gap-2"><Watch size={18} className="text-apex" /> Amazfit Bip Max</h3>
+        <p className="text-xs text-zinc-400">Exportez vos données depuis Zepp (CSV/JSON) ou utilisez un Raccourci iOS qui ouvre cette URL :</p>
+        <code className="block text-[11px] break-all bg-black p-2 rounded-lg border border-line">{shortcutUrl}</code>
+        <input ref={zepp} type="file" accept=".csv,.json" hidden onChange={(e) => e.target.files && run(() => importZeppFile(e.target.files, profile.id), (n) => `${n} jour(s) importé(s)`)} />
+        <button className="btn btn-ghost w-full" onClick={() => zepp.current.click()}>Importer un fichier Zepp</button>
+        <div className="grid grid-cols-2 gap-2">
+          {[['baseRhr', 'FC repos de base'], ['baseHrv', 'HRV de base']].map(([k, l]) => (
+            <label key={k} className="text-xs text-zinc-400">{l}
+              <input className="input mt-1" type="number" inputMode="numeric" defaultValue={profile[k] ?? ''} onBlur={(e) => db.profiles.update(profile.id, { [k]: Number(e.target.value) || null })} /></label>
+          ))}
         </div>
+      </section>
 
-        {(allProfiles || []).map((p) => (
-          <button
-            key={p.id}
-            onClick={() => handleSwitchProfile(p.id)}
-            className={`w-full p-3 rounded-2xl border flex justify-between items-center ${
-              p.id === profile.id
-                ? 'bg-emerald-500/10 border-emerald-500 text-white'
-                : 'bg-black border-zinc-800 text-zinc-400'
-            }`}
-          >
-            <div className="text-left">
-              <p className="font-bold text-sm">{p.name}</p>
-              <p className="text-xs text-zinc-400">
-                {p.weight} kg • Objectif {p.goal.toUpperCase()}
-              </p>
-            </div>
-            {p.id === profile.id && <Check className="w-5 h-5 text-emerald-400" />}
-          </button>
-        ))}
-      </div>
+      <section className="card space-y-2">
+        <h3 className="font-bold">Photos de progression</h3>
+        <input ref={photo} type="file" accept="image/*" hidden onChange={async (e) => { const f = e.target.files; if (f) await db.profiles.update(profile.id, { photos: [...(profile.photos || []), { date: new Date().toISOString().slice(0, 10), data: await fileToDataURL(f) }] }); }} />
+        <button className="btn btn-ghost w-full flex items-center justify-center gap-2" onClick={() => photo.current.click()}><Camera size={18} /> Ajouter une photo</button>
+        <div className="grid grid-cols-3 gap-2">{(profile.photos || []).map((p, i) => <img key={i} src={p.data} alt={p.date} className="rounded-lg aspect-square object-cover" />)}</div>
+      </section>
 
-      {/* SYNC AMAZFIT BIP MAX / ZEPP */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-3">
-        <div className="flex items-center gap-2">
-          <Watch className="w-5 h-5 text-emerald-400" />
-          <h3 className="font-bold text-sm">Amazfit Bip Max (Zepp / Raccourcis iOS)</h3>
-        </div>
-        <p className="text-xs text-zinc-400">
-          Importe un export CSV Zepp ou utilise l'URL Raccourci iOS (<code>?sleep=7.5&rhr=58&steps=8000</code>).
-        </p>
-        <label className="block w-full py-3 bg-black border border-zinc-700 rounded-xl text-center text-xs font-bold cursor-pointer">
-          Importer Fichier CSV Zepp
-          <input type="file" accept=".csv" onChange={handleZeppUpload} className="hidden" />
-        </label>
-        {syncStatus && <p className="text-xs text-emerald-400 font-semibold">{syncStatus}</p>}
-      </div>
-
-      {/* SAUVEGARDE & RESTAURATION JSON */}
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl p-4 space-y-3">
-        <h3 className="font-bold text-sm">Sauvegarde iCloud Drive / GitHub (.json)</h3>
-        <div className="grid grid-cols-2 gap-3">
-          <button
-            onClick={exportFullBackup}
-            className="py-3 bg-emerald-500 text-black font-bold rounded-xl text-xs flex items-center justify-center gap-1.5"
-          >
-            <Download className="w-4 h-4" /> Exporter JSON
-          </button>
-          <label className="py-3 bg-zinc-800 text-white font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer">
-            <Upload className="w-4 h-4" /> Restaurer JSON
-            <input type="file" accept=".json" onChange={handleRestoreJSON} className="hidden" />
-          </label>
-        </div>
-      </div>
+      <section className="card space-y-2">
+        <h3 className="font-bold">Sauvegarde</h3>
+        <button className="btn btn-primary w-full flex items-center justify-center gap-2" onClick={() => run(exportAll, 'Export terminé : enregistrez le fichier dans iCloud Drive.')}><Download size={18} /> Exporter (.json)</button>
+        <input ref={imp} type="file" accept=".json" hidden onChange={(e) => e.target.files && window.confirm('Remplacer toutes les données locales ?') && run(() => importAll(e.target.files), 'Import terminé : rechargez l\'application.')} />
+        <button className="btn btn-ghost w-full flex items-center justify-center gap-2" onClick={() => imp.current.click()}><Upload size={18} /> Importer (.json)</button>
+        {msg && <p className="text-sm text-apex">{msg}</p>}
+      </section>
     </div>
   );
 }
