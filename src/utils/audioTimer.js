@@ -1,71 +1,51 @@
-let audioCtx = null;
-let wakeLockSentinel = null;
+let ctx;
+let wakeLock = null;
 
-/**
- * Génère un bip doux basse fréquence via Web Audio API.
- * Sur iOS, un oscillateur court ne coupe PAS Apple Music / Spotify (contrairement à une balise <audio>).
- */
-export function playRestEndChime() {
+// Note : iOS ne permet pas un vrai "ducking" depuis une PWA. Le mode 'ambient' mélange le son
+// avec Apple Music / Spotify sans interrompre la lecture.
+export function initAudio() {
   try {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!audioCtx) {
-      audioCtx = new AudioContext();
-    }
-    if (audioCtx.state === 'suspended') {
-      audioCtx.resume();
-    }
+    if (navigator.audioSession) navigator.audioSession.type = 'ambient';
+    ctx = ctx || new (window.AudioContext || window.webkitAudioContext)();
+    if (ctx.state === 'suspended') ctx.resume();
+  } catch (e) { /* silencieux */ }
+}
 
-    const now = audioCtx.currentTime;
-    const osc = audioCtx.createOscillator();
-    const gain = audioCtx.createGain();
-
+export function restEndBeep() {
+  initAudio();
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  [0, 0.25].forEach((delay) => {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
     osc.type = 'sine';
-    // Double tonalité grave-médium agréable dans les écouteurs
-    osc.frequency.setValueAtTime(330, now);
-    osc.frequency.setValueAtTime(440, now + 0.18);
-
-    gain.gain.setValueAtTime(0.001, now);
-    gain.gain.exponentialRampToValueAtTime(0.35, now + 0.05);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-
-    osc.connect(gain);
-    gain.connect(audioCtx.destination);
-
-    osc.start(now);
-    osc.stop(now + 0.6);
-
-    triggerHaptic([100, 50, 150]);
-  } catch (e) {
-    console.warn('AudioContext non disponible:', e);
-  }
+    osc.frequency.value = 180; // basse fréquence
+    gain.gain.setValueAtTime(0.0001, now + delay);
+    gain.gain.exponentialRampToValueAtTime(0.35, now + delay + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + 0.2);
+    osc.connect(gain).connect(ctx.destination);
+    osc.start(now + delay);
+    osc.stop(now + delay + 0.22);
+  });
+  haptic([200, 80, 200]);
 }
 
-export function triggerHaptic(pattern = 40) {
-  if (typeof navigator !== 'undefined' && navigator.vibrate) {
-    navigator.vibrate(pattern);
-  }
-}
+export const haptic = (p = 30) => { if (navigator.vibrate) navigator.vibrate(p); };
 
-export async function requestWakeLock() {
+export async function acquireWakeLock() {
   try {
-    if ('wakeLock' in navigator && !wakeLockSentinel) {
-      wakeLockSentinel = await navigator.wakeLock.request('screen');
-      wakeLockSentinel.addEventListener('release', () => {
-        wakeLockSentinel = null;
-      });
+    if ('wakeLock' in navigator) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
     }
-  } catch (err) {
-    console.warn('Wake Lock refusé:', err);
-  }
+  } catch (e) { /* refusé */ }
 }
 
 export async function releaseWakeLock() {
-  if (wakeLockSentinel) {
-    try {
-      await wakeLockSentinel.release();
-      wakeLockSentinel = null;
-    } catch (err) {
-      console.warn('Erreur release Wake Lock:', err);
-    }
-  }
+  try { await wakeLock?.release(); } catch (e) {}
+  wakeLock = null;
 }
+
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && wakeLock === null && window.__apexSessionActive) acquireWakeLock();
+});
