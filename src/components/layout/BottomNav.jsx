@@ -1,38 +1,26 @@
-import React from 'react';
-import { Flame, Dumbbell, Utensils, ShoppingCart, User } from 'lucide-react';
-import { triggerHaptic } from '../../utils/audioTimer';
+import { Home, Dumbbell, Utensils, ShoppingCart, User } from 'lucide-react';
 
 const TABS = [
-  { id: 'today', label: "Aujourd'hui", icon: Flame },
-  { id: 'gym', label: 'Salle', icon: Dumbbell },
-  { id: 'nutrition', label: 'Repas', icon: Utensils },
-  { id: 'shopping', label: 'Courses', icon: ShoppingCart },
-  { id: 'profile', label: 'Profil', icon: User }
+  { id: 'today', label: 'Aujourd\'hui', Icon: Home },
+  { id: 'gym', label: 'Salle', Icon: Dumbbell },
+  { id: 'meals', label: 'Repas', Icon: Utensils },
+  { id: 'shop', label: 'Courses', Icon: ShoppingCart },
+  { id: 'profile', label: 'Profil', Icon: User }
 ];
 
-export default function BottomNav({ activeTab, setActiveTab }) {
+export default function BottomNav({ tab, setTab }) {
   return (
-    <nav className="fixed bottom-0 left-0 right-0 z-40 bg-black/95 backdrop-blur-lg border-t border-zinc-800 pb-safe-bottom">
-      <div className="flex justify-around items-center h-16 max-w-lg mx-auto px-2">
-        {TABS.map(({ id, label, icon: Icon }) => {
-          const isActive = activeTab === id;
-          return (
-            <button
-              key={id}
-              onClick={() => {
-                triggerHaptic(20);
-                setActiveTab(id);
-              }}
-              className={`flex flex-col items-center justify-center w-full h-full space-y-1 transition-colors ${
-                isActive ? 'text-emerald-400' : 'text-zinc-500 hover:text-zinc-300'
-              }`}
-            >
-              <Icon className={`w-6 h-6 ${isActive ? 'stroke-[2.5px]' : 'stroke-[1.8px]'}`} />
-              <span className="text-[11px] font-medium tracking-tight">{label}</span>
+    <nav className="fixed bottom-0 inset-x-0 bg-black border-t border-line pb-safe z-40">
+      <ul className="grid grid-cols-5">
+        {TABS.map(({ id, label, Icon }) => (
+          <li key={id}>
+            <button onClick={() => { setTab(id); navigator.vibrate?.(10); }}
+              className={`w-full py-3 flex flex-col items-center gap-1 text-[11px] ${tab === id ? 'text-apex' : 'text-zinc-500'}`}>
+              <Icon size={22} /> {label}
             </button>
-          );
-        })}
-      </div>
+          </li>
+        ))}
+      </ul>
     </nav>
   );
 }
