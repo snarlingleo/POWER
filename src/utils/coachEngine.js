@@ -1,146 +1,70 @@
-/**
- * Calcule les besoins caloriques et macronutriments personnalisés
- */
-export function calculateMacros(profile) {
-  if (!profile) return { kcal: 2200, protein: 150, carbs: 240, fat: 70, waterLiters: 2.5 };
+import { EXERCISES } from '../db/seedData';
 
-  const { weight = 75, height = 175, age = 24, sex = 'M', activity = 1.55, goal = 'recomp' } = profile;
+const ACTIVITY = { low: 1.375, mid: 1.55, high: 1.725 };
 
-  // Équation Mifflin-St Jeor
-  let bmr = 10 * weight + 6.25 * height - 5 * age + (sex === 'M' ? 5 : -161);
-  let tdee = Math.round(bmr * activity);
-
-  if (goal === 'cut') tdee -= 400;
-  if (goal === 'bulk') tdee += 300;
-
-  const protein = Math.round(weight * 2.0); // 2g/kg optimal
-  const fat = Math.round(weight * 0.9); // 0.9g/kg hormonal
-  const remainingKcal = Math.max(400, tdee - (protein * 4 + fat * 9));
-  const carbs = Math.round(remainingKcal / 4);
-  const waterLiters = Number((weight * 0.035).toFixed(1));
-
-  return { kcal: tdee, protein, carbs, fat, waterLiters };
+export function computeMacros({ sex, weight, height, age, activity = 'mid', goal = 'maintain', ramadan = false }) {
+  const bmr = 10 * weight + 6.25 * height - 5 * age + (sex === 'F' ? -161 : 5);
+  const tdee = bmr * (ACTIVITY[activity] || 1.55);
+  const kcal = Math.round(goal === 'cut' ? tdee - 400 : goal === 'bulk' ? tdee + 300 : tdee);
+  const prot = Math.round(weight * (goal === 'cut' ? 2.2 : 1.9));
+  const fat = Math.round((kcal * 0.27) / 9);
+  const carb = Math.max(0, Math.round((kcal - prot * 4 - fat * 9) / 4));
+  const water = ramadan ? 2.5 : Math.round((weight * 0.035) * 10) / 10;
+  const meals = ramadan
+    ? [{ name: 'Iftar', pct: 0.4 }, { name: 'Collation nocturne', pct: 0.25 }, { name: 'Suhoor', pct: 0.35 }]
+    : [{ name: 'Petit-déj', pct: 0.25 }, { name: 'Déjeuner', pct: 0.35 }, { name: 'Collation', pct: 0.1 }, { name: 'Dîner', pct: 0.3 }];
+  return { kcal, prot, carb, fat, water, meals };
 }
 
-/**
- * Génère automatiquement un programme Full Body ou Upper/Lower selon le profil
- */
-export function generateProgramForProfile(profile, allExercises) {
-  const days = profile.daysPerWeek || 3;
-  const isHome = profile.location === 'home';
+const pick = (ids, level, constraints = []) => ids.map((id) => {
+  const ex = EXERCISES.find((e) => e.id === id);
+  const variant = constraints.find((c) => ex.variants[c]) ? ex.variants[constraints.find((c) => ex.variants[c])] : ex.variants[level] || ex.variants.beginner;
+  return { id: ex.id, name: variant, base: ex.name, sets: level === 'beginner' ? 3 : 4, reps: ex.reps, rest: ex.rest, inc: ex.inc };
+});
 
-  const mapExercise = (ex) => ({
-    ...ex,
-    displayName: isHome && ex.altHome ? ex.altHome : ex.name
-  });
-
-  if (days <= 3) {
-    // Programme Full Body A / B alterné
-    const sessionA = ['ex_goblet_squat', 'ex_bench_db', 'ex_row_cable', 'ex_ohp_db', 'ex_plank']
-      .map((id) => allExercises.find((e) => e.id === id))
-      .filter(Boolean)
-      .map(mapExercise);
-
-    const sessionB = ['ex_rdl_db', 'ex_bench_db', 'ex_lat_pulldown', 'ex_ohp_db', 'ex_plank']
-      .map((id) => allExercises.find((e) => e.id === id))
-      .filter(Boolean)
-      .map(mapExercise);
-
+export function generateProgram({ level = 'beginner', daysPerWeek = 3, constraints = [] }) {
+  const fb = (ids) => pick(ids, level, constraints);
+  if (daysPerWeek <= 3) {
     return [
-      { dayIndex: 1, name: 'Full Body A — Force & Base', exercises: sessionA },
-      { dayIndex: 2, name: 'Full Body B — Chaîne Postérieure', exercises: sessionB }
-    ];
-  } else {
-    // Split Haut / Bas (Upper / Lower)
-    const upper = ['ex_bench_db', 'ex_row_cable', 'ex_ohp_db', 'ex_lat_pulldown']
-      .map((id) => allExercises.find((e) => e.id === id))
-      .filter(Boolean)
-      .map(mapExercise);
-
-    const lower = ['ex_goblet_squat', 'ex_rdl_db', 'ex_plank']
-      .map((id) => allExercises.find((e) => e.id === id))
-      .filter(Boolean)
-      .map(mapExercise);
-
-    return [
-      { dayIndex: 1, name: 'Haut du Corps (Push / Pull)', exercises: upper },
-      { dayIndex: 2, name: 'Bas du Corps & Gainage', exercises: lower }
+      { name: 'Full Body A', exercises: fb(['squat_goblet', 'bench_db', 'row_cable', 'lateral', 'plank']) },
+      { name: 'Full Body B', exercises: fb(['rdl', 'ohp_db', 'lat_pull', 'curl', 'plank']) },
+      { name: 'Full Body C', exercises: fb(['squat_goblet', 'pushup', 'row_cable', 'leg_curl', 'triceps_push']) }
     ];
   }
+  return [
+    { name: 'Haut A', exercises: fb(['bench_db', 'row_cable', 'ohp_db', 'curl', 'triceps_push']) },
+    { name: 'Bas A', exercises: fb(['squat_goblet', 'rdl', 'leg_curl', 'plank']) },
+    { name: 'Haut B', exercises: fb(['ohp_db', 'lat_pull', 'pushup', 'lateral', 'curl']) },
+    { name: 'Bas B', exercises: fb(['rdl', 'squat_goblet', 'leg_curl', 'plank']) }
+  ];
 }
 
-/**
- * Algorithme de Double Progression :
- * Si l'utilisateur atteint le haut de la fourchette de reps sur toutes les séries, suggère +2 kg.
- */
-export function getNextTarget(exercise, pastLogs) {
-  if (!pastLogs || pastLogs.length === 0) {
-    return {
-      suggestedWeight: exercise.equipment === 'Poids du corps' ? 0 : 10,
-      suggestedReps: exercise.repRange[0],
-      tip: 'Première séance : trouve une charge confortable avec 2 reps en réserve.'
-    };
-  }
-
-  // Récupère la dernière session
-  const lastDate = pastLogs[pastLogs.length - 1].date;
-  const lastSessionSets = pastLogs.filter((l) => l.date === lastDate);
-  const maxRepsReached = lastSessionSets.every((s) => s.reps >= exercise.repRange[1]);
-  const lastWeight = lastSessionSets[0]?.weight || 0;
-
-  if (maxRepsReached && exercise.equipment !== 'Poids du corps') {
-    return {
-      suggestedWeight: lastWeight + 2,
-      suggestedReps: exercise.repRange[0],
-      tip: `Objectif atteint (${exercise.repRange[1]} reps) ! Monte à ${lastWeight + 2} kg.`
-    };
-  }
-
-  const avgReps = Math.round(
-    lastSessionSets.reduce((acc, s) => acc + s.reps, 0) / lastSessionSets.length
-  );
-
-  return {
-    suggestedWeight: lastWeight,
-    suggestedReps: Math.min(exercise.repRange[1], avgReps + 1),
-    tip: `Vise ${Math.min(exercise.repRange[1], avgReps + 1)} reps à ${lastWeight} kg.`
-  };
+// Double progression : atteindre le haut de la fourchette sur toutes les séries, puis augmenter la charge.
+export function nextTarget(lastSets, [minR, maxR], inc) {
+  if (!lastSets?.length) return { weight: 0, reps: minR, note: 'Première fois : choisissez une charge facile.' };
+  const w = Math.max(...lastSets.map((s) => s.weight));
+  const top = lastSets.filter((s) => s.weight === w);
+  if (top.every((s) => s.reps >= maxR)) return { weight: w + inc, reps: minR, note: `Palier atteint : +${inc} kg` };
+  const minDone = Math.min(...top.map((s) => s.reps));
+  return { weight: w, reps: Math.min(maxR, minDone + 1), note: 'Même charge, +1 rep' };
 }
 
-/**
- * Adapte la séance en temps réel selon le score de forme (Readiness 0-100)
- */
-export function adaptWorkoutToReadiness(workout, readinessScore = 80) {
-  if (!workout) return null;
+export const epley1RM = (w, r) => (r <= 1 ? w : Math.round(w * (1 + r / 30) * 10) / 10);
 
-  if (readinessScore >= 75) {
-    return {
-      ...workout,
-      statusBadge: 'FORME OPTIMALE — 100 % INTENSITÉ',
-      statusColor: 'text-emerald-400',
-      exercises: workout.exercises
-    };
-  }
+// Score de forme 0-100
+export function readinessScore({ sleepH = 7, rhr, baseRhr, hrv, baseHrv, steps, soreness = 2, stress = 2 }) {
+  let s = 100;
+  s -= Math.max(0, 8 - sleepH) * 9;
+  if (rhr && baseRhr) s -= Math.max(0, rhr - baseRhr) * 2.5;
+  if (hrv && baseHrv) s -= Math.max(0, (baseHrv - hrv) / baseHrv) * 60;
+  s -= (soreness - 1) * 6 + (stress - 1) * 5; // échelles 1-5
+  if (steps && steps > 18000) s -= 5;
+  return Math.max(0, Math.min(100, Math.round(s)));
+}
 
-  if (readinessScore >= 50) {
-    return {
-      ...workout,
-      statusBadge: 'FATIGUE MODÉRÉE — VOLUME AJUSTÉ (-1 SÉRIE)',
-      statusColor: 'text-amber-400',
-      exercises: workout.exercises.map((ex) => ({
-        ...ex,
-        defaultSets: Math.max(2, ex.defaultSets - 1)
-      }))
-    };
-  }
-
-  return {
-    ...workout,
-    statusBadge: 'RÉCUPÉRATION CRITIQUE — MODE DÉCHARGE (-20% CHARGE)',
-    statusColor: 'text-red-400',
-    exercises: workout.exercises.map((ex) => ({
-      ...ex,
-      defaultSets: 2
-    }))
-  };
+export function adaptSession(session, score) {
+  if (!session) return null;
+  if (score >= 75) return { ...session, mode: 'Normal', loadFactor: 1, setDelta: 0, tip: 'Forme optimale : visez la progression.' };
+  if (score >= 50) return { ...session, mode: 'Allégé', loadFactor: 0.9, setDelta: -1, tip: 'Charge -10 %, 1 série en moins.' };
+  return { ...session, mode: 'Récupération', loadFactor: 0.7, setDelta: -1, tip: 'Séance technique légère ou marche + mobilité.' };
 }
