@@ -1,54 +1,27 @@
-import React from 'react';
-import { X, RefreshCw, CheckCircle2 } from 'lucide-react';
+import { X } from 'lucide-react';
+import { EXERCISES } from '../../db/seedData';
 
-export default function ExerciseModal({ exercise, onSubstitute, onClose }) {
-  if (!exercise) return null;
-
+export default function ExerciseModal({ exerciseId, onClose }) {
+  const ex = EXERCISES.find((e) => e.id === exerciseId);
+  if (!ex) return null;
   return (
-    <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-end justify-center p-4">
-      <div className="bg-zinc-900 border border-zinc-800 rounded-3xl w-full max-w-lg p-5 pb-8 space-y-4">
+    <div className="fixed inset-0 z-50 bg-black/90 flex items-end" onClick={onClose}>
+      <div className="w-full bg-card border-t border-line rounded-t-3xl p-5 pb-safe max-h-[85%] overflow-y-auto" onClick={(e) => e.stopPropagation()}>
         <div className="flex justify-between items-start">
-          <div>
-            <span className="text-xs font-semibold text-emerald-400 uppercase">
-              {exercise.muscleGroup} • {exercise.equipment}
-            </span>
-            <h3 className="text-xl font-bold mt-0.5">{exercise.displayName || exercise.name}</h3>
-          </div>
-          <button onClick={onClose} className="p-2 bg-zinc-800 rounded-full">
-            <X className="w-5 h-5" />
-          </button>
+          <h2 className="text-xl font-black">{ex.name}</h2>
+          <button onClick={onClose} aria-label="Fermer" className="p-2"><X /></button>
         </div>
-
-        <div className="bg-black border border-zinc-800 rounded-2xl p-4 space-y-2.5">
-          <p className="text-xs font-bold text-zinc-400 uppercase">3 Règles d'Or Exécution</p>
-          {exercise.rules?.map((rule, idx) => (
-            <div key={idx} className="flex items-start gap-2.5 text-sm text-zinc-200">
-              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0 mt-0.5" />
-              <span>{rule}</span>
-            </div>
+        <p className="text-apex text-sm mt-1">{ex.muscles.join(' • ')}</p>
+        <h3 className="mt-4 font-bold">3 règles d'or</h3>
+        <ol className="list-decimal ml-5 mt-1 space-y-1 text-zinc-300">{ex.rules.map((r) => <li key={r}>{r}</li>)}</ol>
+        <h3 className="mt-4 font-bold">Variantes</h3>
+        <ul className="mt-1 space-y-1 text-zinc-300 text-sm">
+          {Object.entries(ex.variants).map(([k, v]) => (
+            <li key={k}><span className="text-zinc-500">{{ beginner: 'Débutant', intermediate: 'Intermédiaire', knee: 'Genou sensible', shoulder: 'Épaule sensible', back: 'Dos sensible' }[k]} :</span> {v}</li>
           ))}
-        </div>
-
-        <div className="space-y-2">
-          <p className="text-xs font-bold text-zinc-400 uppercase">Machine prise ? Substitution rapide :</p>
-          {exercise.altMachine && (
-            <button
-              onClick={() => onSubstitute(exercise.altMachine)}
-              className="w-full py-3 px-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl flex items-center justify-between text-sm font-medium"
-            >
-              <span>{exercise.altMachine}</span>
-              <RefreshCw className="w-4 h-4 text-emerald-400" />
-            </button>
-          )}
-          {exercise.altHome && (
-            <button
-              onClick={() => onSubstitute(exercise.altHome)}
-              className="w-full py-3 px-4 bg-zinc-800 hover:bg-zinc-700 rounded-xl flex items-center justify-between text-sm font-medium"
-            >
-              <span>{exercise.altHome}</span>
-              <RefreshCw className="w-4 h-4 text-emerald-400" />
-            </button>
-          )}
+        </ul>
+        <div className="mt-4 p-3 rounded-xl bg-black border border-line text-sm">
+          <b>Machine prise ?</b> Substituez par : <span className="text-apex">{ex.machine}</span>
         </div>
       </div>
     </div>
